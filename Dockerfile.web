@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1.7
+#
+# WASM is pre-built on host (no rust toolchain in Docker):
+#   bun run wasm:build
+
+FROM oven/bun:1.3.13-alpine AS deps
+WORKDIR /app
+COPY package.json bun.lock ./
+COPY apps/web/package.json apps/web/
+COPY apps/api/package.json apps/api/
+COPY apps/graphql/package.json apps/graphql/
+COPY apps/realtime/package.json apps/realtime/
+COPY apps/worker/package.json apps/worker/
+COPY packages/auth/package.json packages/auth/
+COPY packages/benchmarks/package.json packages/benchmarks/
+COPY packages/core/package.json packages/core/
+COPY packages/db/package.json packages/db/
+COPY packages/ui/package.json packages/ui/
+RUN --mount=type=cache,target=/root/.bun/install/cache,sharing=locked \
+    bun install --frozen-lockfile --filter='@asset-locker/web'
+
+FROM deps AS build
+ENV NODE_ENV=production
+COPY tsconfig.base.json tsconfig.json ./
+COPY packages packages
+COPY apps/web apps/web
+WORKDIR /app/apps/web
+RUN bun run build
+WORKDIR /app
+
+FROM oven/bun:1.3.13-alpine AS runtime
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/packages ./packages
+COPY --from=build /app/apps/web/node_modules ./apps/web/node_modules
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/apps/web/package.json ./apps/web/package.json
+COPY --from=build /app/apps/web/dist ./apps/web/dist
+COPY --from=build /app/apps/web/prod-server.ts ./apps/web/prod-server.ts
+WORKDIR /app/apps/web
+EXPOSE 3000
+CMD ["bun", "run", "start"]

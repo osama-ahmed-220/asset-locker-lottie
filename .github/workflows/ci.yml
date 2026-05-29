@@ -1,0 +1,85 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: locker
+          POSTGRES_PASSWORD: locker
+          POSTGRES_DB: locker
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U locker"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: locker
+          RABBITMQ_DEFAULT_PASS: locker
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: setup bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: setup rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo
+            crates/lottie-parser/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('crates/lottie-parser/Cargo.lock') }}
+
+      - name: install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+
+      - name: install
+        run: bun install --frozen-lockfile
+
+      - name: lint
+        run: bun run lint
+
+      - name: cargo test
+        run: cargo test --manifest-path crates/lottie-parser/Cargo.toml
+
+      - name: wasm build
+        run: bun run wasm:build
+
+      - name: vitest
+        env:
+          DATABASE_URL: postgres://locker:locker@localhost:5433/locker
+        run: bun run test
+
+      - name: typecheck
+        run: bun run typecheck
+        continue-on-error: true

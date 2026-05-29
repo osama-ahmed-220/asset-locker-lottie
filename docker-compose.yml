@@ -1,0 +1,179 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: locker-postgres
+    environment:
+      POSTGRES_USER: locker
+      POSTGRES_PASSWORD: locker
+      POSTGRES_DB: locker
+    ports:
+      - '5433:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U locker -d locker']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: locker-redis
+    ports:
+      - '6380:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: locker-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: locker
+      RABBITMQ_DEFAULT_PASS: locker
+    ports:
+      - '5672:5672'
+      - '15672:15672'
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.migrate
+    container_name: locker-migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://locker:locker@postgres:5432/locker
+    restart: 'no'
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    container_name: locker-web
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      WEB_PORT: 3000
+      DATABASE_URL: postgres://locker:locker@postgres:5432/locker
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://locker:locker@rabbitmq:5672
+      AUTH_SECRET: ${AUTH_SECRET:-change-me-to-a-real-secret-at-least-32-characters-long}
+      APP_URL: http://localhost:3000
+      API_URL: http://localhost:3001
+      GRAPHQL_URL: http://localhost:3002
+      REALTIME_URL: ws://localhost:3003
+      STORAGE_PATH: /storage
+      MAX_UPLOAD_BYTES: 26214400
+      LOG_LEVEL: info
+    ports:
+      - '3000:3000'
+    volumes:
+      - storage_data:/storage
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: locker-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      API_PORT: 3001
+      DATABASE_URL: postgres://locker:locker@postgres:5432/locker
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://locker:locker@rabbitmq:5672
+      AUTH_SECRET: ${AUTH_SECRET:-change-me-to-a-real-secret-at-least-32-characters-long}
+      APP_URL: http://localhost:3000
+      LOG_LEVEL: info
+    ports:
+      - '3001:3001'
+
+  graphql:
+    build:
+      context: .
+      dockerfile: Dockerfile.graphql
+    container_name: locker-graphql
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      GRAPHQL_PORT: 3002
+      DATABASE_URL: postgres://locker:locker@postgres:5432/locker
+      AUTH_SECRET: ${AUTH_SECRET:-change-me-to-a-real-secret-at-least-32-characters-long}
+      APP_URL: http://localhost:3000
+      LOG_LEVEL: info
+    ports:
+      - '3002:3002'
+
+  realtime:
+    build:
+      context: .
+      dockerfile: Dockerfile.realtime
+    container_name: locker-realtime
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      REALTIME_PORT: 3003
+      RABBITMQ_URL: amqp://locker:locker@rabbitmq:5672
+      LOG_LEVEL: info
+    ports:
+      - '3003:3003'
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: locker-worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://locker:locker@postgres:5432/locker
+      RABBITMQ_URL: amqp://locker:locker@rabbitmq:5672
+      STORAGE_PATH: /storage
+      LOG_LEVEL: info
+    volumes:
+      - storage_data:/storage
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
+  storage_data:

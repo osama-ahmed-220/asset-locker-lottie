@@ -1,0 +1,14 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/db" },
+    { "path": "./packages/ui" },
+    { "path": "./packages/benchmarks" },
+    { "path": "./apps/web" },
+    { "path": "./apps/api" },
+    { "path": "./apps/graphql" },
+    { "path": "./apps/realtime" },
+    { "path": "./apps/worker" }
+  ]
+}

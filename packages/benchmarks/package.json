@@ -1,0 +1,13 @@
+{
+  "name": "@asset-locker/benchmarks",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "bench": "bun src/bench.ts"
+  },
+  "dependencies": {
+    "tinybench": "^3.0.6"
+  }
+}
